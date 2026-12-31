@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>TR</title>
+<style>
+body{margin:0;background:#231A2E;color:#fff;font-family:system-ui;text-align:center;padding:12px}
+h1{color:#FFB547;margin:4px}
+#box{position:relative}
+video{width:100%;border-radius:12px;background:#000;display:block}
+#guide{position:absolute;left:5%;right:5%;top:35%;height:30%;border:3px solid #FFB547;border-radius:8px}
+#ar{font-size:26px;background:#000;border-radius:12px;padding:14px;min-height:80px;margin:12px 0}
+#en,#st{color:#C9BFD6;font-size:14px}
+button{width:100%;padding:16px;font-size:20px;border:0;border-radius:12px;background:#FFB547;color:#000}
+</style>
+</head>
+<body>
+<h1>TR</h1>
+<div id="box"><video id="v" playsinline muted autoplay></video><div id="guide"></div></div>
+<div id="ar">حط ترجمة اللعبة داخل المربع</div>
+<div id="en" dir="ltr"></div>
+<p id="st"></p>
+<button id="go">ابدأ الترجمة</button>
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const canvas = document.createElement('canvas');
+let worker, running = false, busy = false, last = '';
+
+async function step() {
+  if (!running || busy) return;
+  busy = true;
+  try {
+    const v = $('v');
+    if (v.videoWidth) {
+      canvas.width = 1000;
+      const sw = v.videoWidth * 0.9, sh = v.videoHeight * 0.3;
+      canvas.height = Math.round(1000 * sh / sw);
+      const c = canvas.getContext('2d');
+      c.filter = 'grayscale(1) contrast(1.6)';
+      c.drawImage(v, v.videoWidth * 0.05, v.videoHeight * 0.35, sw, sh, 0, 0, canvas.width, canvas.height);
+      const { data } = await worker.recognize(canvas);
+      const text = data.text.replace(/\s+/g, ' ').trim().slice(0, 450);
+      if (data.confidence > 55 && text.length > 3 && text !== last) {
+        $('en').textContent = text;
+        const r = await fetch('https://api.mymemory.translated.net/get?langpair=en|ar&q=' + encodeURIComponent(text));
+        const j = await r.json();
+        if (j.responseStatus == 200) {
+          $('ar').textContent = j.responseData.translatedText;
+          last = text;
+          $('st').textContent = '';
+        } else {
+          $('st').textContent = 'الترجمة المجانية رفضت الطلب، ممكن خلص حد اليوم';
+        }
+      }
+    }
+  } catch (e) {
+    $('st').textContent = 'صار خطأ: ' + e.message;
+  }
+  busy = false;
+  if (running) setTimeout(step, 1200);
+}
+
+$('go').onclick = async () => {
+  if (running) { running = false; $('go').textContent = 'ابدأ الترجمة'; return; }
+  try {
+    if (!$('v').srcObject) {
+      $('v').srcObject = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 1920 } } });
+      await $('v').play();
+    }
+    $('st').textContent = 'جاري التجهيز...';
+    worker = worker || await Tesseract.createWorker('eng');
+    $('st').textContent = '';
+    running = true;
+    $('go').textContent = 'إيقاف';
+    step();
+  } catch (e) {
+    $('st').textContent = 'ما قدرت أشغل الكاميرا أو القارئ: ' + e.message;
+  }
+};
+</script>
+</body>
+</html>
